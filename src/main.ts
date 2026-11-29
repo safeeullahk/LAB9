@@ -12,9 +12,8 @@ import { RequestContextMiddleware } from './common/middleware/request-context.mi
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.setGlobalPrefix('api');
-
-  // The complete inbound request pipeline is registered here.
-  app.use(new RequestContextMiddleware().use.bind(new RequestContextMiddleware()));
+  const requestContext = new RequestContextMiddleware();
+  app.use(requestContext.use.bind(requestContext));
   app.useGlobalPipes(new ValidationPipe({
     whitelist: true,
     forbidNonWhitelisted: true,
@@ -24,7 +23,7 @@ async function bootstrap() {
   app.useGlobalInterceptors(new ResponseTimeInterceptor());
   app.useGlobalFilters(new HttpExceptionFilter());
 
-  // Preserve the existing static storefront without exposing source or data files.
+  // Allowlist the existing storefront; never expose project source or data files.
   const root = process.cwd();
   const staticFiles = new Set([
     'index.html', 'cart.html', 'login.html', 'signup.html',
@@ -33,9 +32,9 @@ async function bootstrap() {
   app.use((req: any, res: any, next: () => void) => {
     if (req.path.startsWith('/api/')) return next();
     let requested: string;
-    try { requested = decodeURIComponent(req.path).replace(/^\\/+/, '') || 'index.html'; }
+    try { requested = decodeURIComponent(req.path).replace(/^\/+/, '') || 'index.html'; }
     catch { return res.status(400).end(); }
-    const isImage = /^images\\/[a-zA-Z0-9_-]+\\.svg$/.test(requested);
+    const isImage = /^images\/[a-zA-Z0-9_-]+\.svg$/.test(requested);
     const isBootstrap = requested === 'assets/bootstrap/bootstrap.min.css';
     if (!staticFiles.has(requested) && !isImage && !isBootstrap) return next();
     const file = isBootstrap
@@ -47,7 +46,7 @@ async function bootstrap() {
   });
 
   await app.listen(Number(process.env.PORT) || 3000, '127.0.0.1');
-  console.log(`Form & Field API listening on http://localhost:${process.env.PORT || 3000}`);
+  console.log('Form & Field API listening on http://localhost:' + (process.env.PORT || 3000));
 }
 
 bootstrap();

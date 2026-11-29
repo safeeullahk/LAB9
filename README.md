@@ -1,71 +1,80 @@
-# Form & Field � Lab Task 07, Part 2
+# Form & Field — NestJS request-pipeline lab
 
-The Lab 3 store now uses persistent REST APIs. Products, accounts, sessions, cart items, and orders are stored in a local SQLite database, rather than JavaScript arrays or prepared HTML examples. The existing Bootstrap layout and product illustrations are preserved.
+This project is a small product-catalogue application migrated from a hand-written Node.js HTTP server to **NestJS 11 + TypeScript**. The existing HTML/Bootstrap storefront is retained. The API persists products to a local JSON file (no database server is required).
 
-## Run
+## Run locally
 
-Requires Node.js 24 or later. No package installation or database service is needed.
+Requires Node.js 20 or later.
 
-```powershell
+```bash
+npm install
+npm run start:dev
+```
+
+Open http://localhost:3000. For a production-style run:
+
+```bash
+npm run build
 npm start
 ```
 
-Open **http://localhost:3000**. Do not open the HTML files directly: the frontend needs the API server. The server also serves the existing Bootstrap stylesheet from `../assets/bootstrap/bootstrap.min.css`.
+The API binds to `127.0.0.1`. Product data is stored in `data/store.json`; set `DB_PATH` to change the file path or use `:memory:` in tests. Set `PORT` to change the port.
 
-1. Sign up with fictional details (password: at least eight characters).
-2. Add any combination of products to your cart.
-3. Change quantities (1�99), remove items, and continue to checkout.
-4. Submit fictional delivery details to save an order and see its receipt.
-5. Restart the server and log in again: products, accounts, carts, and orders remain saved.
+## NestJS request lifecycle
 
-The database is automatically created at `data/store.sqlite`, with the four original products seeded once. Override `DB_PATH` or `PORT` with environment variables if needed. The server listens on loopback only.
+For an API request, the configured lifecycle is:
 
-## API endpoints
+1. **Express middleware** — `RequestContextMiddleware` creates a request ID, adds `X-Request-Id`, and logs the completed HTTP request.
+2. **Guards** — `ProductWriteGuard` authorizes product mutations. Reads are public. Set `ADMIN_API_KEY` to require the matching `x-admin-key` header for POST/PUT/PATCH/DELETE; without it, local classroom writes remain enabled.
+3. **Interceptors (before)** — `ResponseTimeInterceptor` starts a duration measurement.
+4. **Pipes** — the global `ValidationPipe` transforms DTOs, strips no unexpected fields silently, and rejects unknown properties; `ParseNonEmptyIdPipe` validates route IDs.
+5. **Controller** — `ProductsController` maps HTTP routes to application operations.
+6. **Service / dependency injection** — `ProductsService` owns catalogue logic and JSON-file persistence.
+7. **Interceptors (after)** — adds `X-Response-Time` and records handler duration.
+8. **Exception filters** — `HttpExceptionFilter` normalizes thrown HTTP errors into a consistent JSON shape.
 
-Requests with a body use `Content-Type: application/json`. Responses are JSON. Errors return `{ "error": "message" }` with the appropriate HTTP status. Authentication uses an HttpOnly, SameSite cookie that expires after seven days. Cart and order endpoints require login and only expose the signed-in user's records.
+Nest's platform exception handling supplies the default response when an error occurs before the custom filter can serialize it.
 
-| Method | Endpoint | Purpose / request body |
+## Product API
+
+All API routes are prefixed with `/api`.
+
+| Method | Endpoint | Description |
 | --- | --- | --- |
 | GET | `/api/products` | List products |
-| GET | `/api/products/:id` | Read one product |
-| POST | `/api/products` | Create product: `name`, `description`, `category`, `price`, `image` |
-| PUT | `/api/products/:id` | Replace all editable product fields |
-| PATCH | `/api/products/:id` | Update selected product fields |
-| DELETE | `/api/products/:id` | Delete product and associated cart items |
-| POST | `/api/auth/signup` | Create account and session: `name`, `email`, `password` |
-| POST | `/api/auth/login` | Log in: `email`, `password` |
-| GET | `/api/auth/me` | Read current account |
-| POST | `/api/auth/logout` | Delete current session |
-| GET | `/api/cart` | Read cart, subtotal, delivery, and total |
-| POST | `/api/cart/items` | Add to cart: `productId`, `quantity` (defaults to 1; adds to existing quantity) |
-| PATCH | `/api/cart/items/:productId` | Set exact `quantity` |
-| DELETE | `/api/cart/items/:productId` | Remove item |
-| DELETE | `/api/cart` | Empty cart |
-| POST | `/api/orders` | Save order: `firstName`, `lastName`, `email`, `address`, `city`, `postalCode` |
-| GET | `/api/orders` | List your saved orders |
-| GET | `/api/orders/:id` | Read your order and receipt |
+| GET | `/api/products/:id` | Get one product |
+| POST | `/api/products` | Create a product |
+| PUT | `/api/products/:id` | Replace a product |
+| PATCH | `/api/products/:id` | Update selected fields |
+| DELETE | `/api/products/:id` | Delete a product |
 
-Product prices are positive integer PKR values. Product images use local paths such as `images/bottle.svg`. Delivery is PKR 300 on nonempty carts up to PKR 10,000, and free above PKR 10,000. Prices and totals are calculated on the server; submitted totals are ignored. Placing an order saves product/price snapshots and clears the cart in one transaction. Later product edits or deletion do not change saved receipts.
+Example create request:
 
-Example catalog CRUD in PowerShell:
-
-```powershell
-$product = Invoke-RestMethod http://localhost:3000/api/products -Method Post -ContentType 'application/json' -Body '{"name":"Travel Bottle","description":"Reusable bottle","category":"Lifestyle","price":4000,"image":"images/bottle.svg"}'
-Invoke-RestMethod "http://localhost:3000/api/products/$($product.id)"
-Invoke-RestMethod "http://localhost:3000/api/products/$($product.id)" -Method Patch -ContentType 'application/json' -Body '{"price":4500}'
-Invoke-RestMethod "http://localhost:3000/api/products/$($product.id)" -Method Delete
+```bash
+curl -X POST http://localhost:3000/api/products \
+  -H 'Content-Type: application/json' \
+  -H 'x-admin-key: your-local-key' \
+  -d '{"name":"Travel Bottle","description":"Reusable steel bottle","category":"Lifestyle","price":4000,"image":"images/bottle.svg"}'
 ```
 
-## Verification
+DTO validation requires non-empty name, description, category, and a positive integer price. Image paths must refer to a local SVG beneath `images/`. Unknown request properties are rejected. Errors use this shape:
 
-```powershell
-npm test
+```json
+{
+  "statusCode": 400,
+  "message": ["price must not be less than 1"],
+  "path": "/api/products",
+  "timestamp": "2026-01-01T00:00:00.000Z"
+}
 ```
 
-The integration test uses an isolated temporary SQLite file and a real HTTP server. It checks catalog CRUD and validation, signup/login/logout, protected access, saved cart quantities across restart, server-calculated totals, delivery thresholds, order persistence and ownership, and receipt preservation after product deletion. It does not modify your store database.
+## Tests
 
-## Classroom scope
+- `npm test` runs the unit-test suite.
+- `npm run test:e2e` runs HTTP-level request-pipeline tests.
 
-Passwords are salted and hashed with scrypt. Database queries are parameterized, and database/server source files are not exposed by the static file server. Catalog CRUD is intentionally public for lab endpoint demonstrations; administrator authorization, HTTPS, and rate limiting are needed before public deployment. Checkout saves a classroom order only; it does not process payment or arrange delivery. Use fictional personal details.
+The e2e tests cover request middleware headers, DTO validation, exception filtering, and the product read path. The original Node HTTP integration test is retained as a historical migration reference and is no longer the active test entry point.
 
-The older `cart-*.html`, `checkout-*.html`, `confirmation-*.html`, and `*-demo.html` files remain as original Lab 3 examples. The active app uses `cart.html`, `checkout.html`, `confirmation.html`, and `app.js`.
+## Scope and security notes
+
+This is a teaching application, not a production commerce backend. It has no accounts, sessions, cart, checkout, orders, payment processing, or SQLite database. Older coursework notes may mention those features, but they are not implemented by the current storefront/API. The optional API key guard is a simple classroom demonstration, not a substitute for a full authentication/authorization system. Use HTTPS, a managed database, secret management, rate limiting, and a proper identity provider before public deployment.

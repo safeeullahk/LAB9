@@ -24,6 +24,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (status >= 500) this.logger.error(exception);
     response.status(status).json({
       statusCode: status,
+      error: Array.isArray(message) ? message.join(', ') : message,
       message,
       path: request.originalUrl,
       timestamp: new Date().toISOString(),

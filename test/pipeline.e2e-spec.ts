@@ -11,6 +11,7 @@ describe('NestJS request pipeline (e2e)', () => {
 
   beforeAll(async () => {
     process.env.DB_PATH = ':memory:';
+    delete process.env.ADMIN_API_KEY;
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('api');
@@ -24,7 +25,10 @@ describe('NestJS request pipeline (e2e)', () => {
     await app.init();
   });
 
-  afterAll(async () => { await app.close(); });
+  afterAll(async () => {
+    delete process.env.ADMIN_API_KEY;
+    await app.close();
+  });
 
   it('runs middleware, controller, service and returns timing/request headers', async () => {
     const response = await request(app.getHttpServer()).get('/api/products').expect(200);
@@ -40,6 +44,21 @@ describe('NestJS request pipeline (e2e)', () => {
       .expect(400);
     expect(response.body.statusCode).toBe(400);
     expect(response.body.path).toBe('/api/products');
+  });
+
+  it('enforces the optional write guard when an API key is configured', async () => {
+    process.env.ADMIN_API_KEY = 'test-secret';
+    const payload = {
+      name: 'Guard test', description: 'A guarded test product',
+      category: 'Testing', price: 300, image: 'images/bottle.svg',
+    };
+    await request(app.getHttpServer()).post('/api/products').send(payload).expect(401);
+    await request(app.getHttpServer())
+      .post('/api/products')
+      .set('x-admin-key', 'test-secret')
+      .send(payload)
+      .expect(201);
+    delete process.env.ADMIN_API_KEY;
   });
 
   it('returns a filtered 404 for unknown product ids', async () => {

@@ -1,0 +1,27 @@
+name: NestJS CI
+
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Build NestJS application
+        run: npm run build
+      - name: Run unit tests
+        run: npm test
+      - name: Run request-pipeline e2e tests
+        run: npm run test:e2e

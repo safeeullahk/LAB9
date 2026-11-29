@@ -3,18 +3,26 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { existsSync } from 'node:fs';
-import { extname, resolve, sep } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { AppModule } from './app.module';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { ResponseTimeInterceptor } from './common/interceptors/response-time.interceptor';
+import { RequestContextMiddleware } from './common/middleware/request-context.middleware';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.setGlobalPrefix('api');
+
+  // The complete inbound request pipeline is registered here.
+  app.use(new RequestContextMiddleware().use.bind(new RequestContextMiddleware()));
   app.useGlobalPipes(new ValidationPipe({
     whitelist: true,
     forbidNonWhitelisted: true,
     transform: true,
     transformOptions: { enableImplicitConversion: true },
   }));
+  app.useGlobalInterceptors(new ResponseTimeInterceptor());
+  app.useGlobalFilters(new HttpExceptionFilter());
 
   // Preserve the existing static storefront without exposing source or data files.
   const root = process.cwd();
@@ -24,8 +32,10 @@ async function bootstrap() {
   ]);
   app.use((req: any, res: any, next: () => void) => {
     if (req.path.startsWith('/api/')) return next();
-    const requested = decodeURIComponent(req.path).replace(/^\/+/, '') || 'index.html';
-    const isImage = /^images\/[a-zA-Z0-9_-]+\.svg$/.test(requested);
+    let requested: string;
+    try { requested = decodeURIComponent(req.path).replace(/^\\/+/, '') || 'index.html'; }
+    catch { return res.status(400).end(); }
+    const isImage = /^images\\/[a-zA-Z0-9_-]+\\.svg$/.test(requested);
     const isBootstrap = requested === 'assets/bootstrap/bootstrap.min.css';
     if (!staticFiles.has(requested) && !isImage && !isBootstrap) return next();
     const file = isBootstrap

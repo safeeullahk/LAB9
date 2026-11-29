@@ -4,6 +4,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter';
 import { ResponseTimeInterceptor } from '../src/common/interceptors/response-time.interceptor';
+import { RequestContextMiddleware } from '../src/common/middleware/request-context.middleware';
 
 describe('NestJS request pipeline (e2e)', () => {
   let app: INestApplication;
@@ -13,6 +14,8 @@ describe('NestJS request pipeline (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('api');
+    const requestContext = new RequestContextMiddleware();
+    app.use(requestContext.use.bind(requestContext));
     app.useGlobalPipes(new ValidationPipe({
       whitelist: true, forbidNonWhitelisted: true, transform: true,
     }));
@@ -27,7 +30,7 @@ describe('NestJS request pipeline (e2e)', () => {
     const response = await request(app.getHttpServer()).get('/api/products').expect(200);
     expect(response.body).toHaveLength(4);
     expect(response.headers['x-request-id']).toBeDefined();
-    expect(response.headers['x-response-time']).toMatch(/^\\d+ms$/);
+    expect(response.headers['x-response-time']).toMatch(/^\d+ms$/);
   });
 
   it('validates DTO input before the controller executes', async () => {
